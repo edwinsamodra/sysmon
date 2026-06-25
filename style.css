@@ -1,0 +1,83 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap');
+
+:root {
+  /* Brand Seed: oklch(0.653 0.185 33.5) — warm red / crimson */
+  --bg: oklch(0.08 0 0);
+  --surface: oklch(0.12 0 0);
+  --surface-hover: oklch(0.16 0 0);
+  --ink: oklch(0.95 0 0);
+  --muted: oklch(0.65 0 0);
+  
+  --primary: oklch(0.653 0.185 33.5);
+  
+  /* Status Colors */
+  --status-ok: oklch(0.7 0.15 150); /* green */
+  --status-warn: oklch(0.75 0.16 70); /* amber */
+  --status-crit: oklch(0.653 0.185 33.5); /* crimson */
+
+  --status-ok-muted: oklch(0.7 0.15 150 / 0.15);
+  --status-warn-muted: oklch(0.75 0.16 70 / 0.15);
+  --status-crit-muted: oklch(0.653 0.185 33.5 / 0.15);
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--ink);
+  font-family: 'Inter', -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+.text-muted { color: var(--muted); }
+.text-ink { color: var(--ink); }
+
+.bg-surface { background-color: var(--surface); }
+.bg-surface-hover:hover { background-color: var(--surface-hover); }
+
+/* Status Text */
+.text-ok { color: var(--status-ok); }
+.text-warn { color: var(--status-warn); }
+.text-crit { color: var(--status-crit); }
+
+/* Status Fills */
+.bg-ok { background-color: var(--status-ok); }
+.bg-warn { background-color: var(--status-warn); }
+.bg-crit { background-color: var(--status-crit); }
+.bg-ok-muted { background-color: var(--status-ok-muted); }
+.bg-warn-muted { background-color: var(--status-warn-muted); }
+.bg-crit-muted { background-color: var(--status-crit-muted); }
+.bg-primary { background-color: var(--primary); }
+
+/* Progress bars */
+.progress-bar-track {
+  background-color: oklch(0.2 0 0);
+  border-radius: 9999px;
+  overflow: hidden;
+}
+.progress-bar-fill {
+  height: 100%;
+  transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.5s ease;
+}
+
+/* Base resets */
+h1, h2, h3, h4, h5, h6 {
+  text-wrap: balance;
+  letter-spacing: -0.02em;
+}
+
+/* Card styling */
+.card {
+  background-color: var(--surface);
+  border: 1px solid oklch(0.18 0 0);
+  border-radius: 12px;
+  transition: border-color 0.2s ease;
+}
+
+/* Remove AI slop motion on images/containers */
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

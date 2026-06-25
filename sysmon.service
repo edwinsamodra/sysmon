@@ -1,0 +1,17 @@
+[Unit]
+Description=SYSMON - System Battery & Temperature Monitor Service
+After=network.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/sysmon
+ExecStart=/opt/sysmon/sysmon
+Restart=always
+RestartSec=2
+
+# Environmental variables can be set here if needed
+# Environment=PORT=8080
+
+[Install]
+WantedBy=multi-user.target

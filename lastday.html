@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SYSMON // 24H History</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        bg: 'var(--bg)',
+                        surface: 'var(--surface)',
+                        'surface-hover': 'var(--surface-hover)',
+                        ink: 'var(--ink)',
+                        muted: 'var(--muted)',
+                        primary: 'var(--primary)',
+                        ok: 'var(--status-ok)',
+                        warn: 'var(--status-warn)',
+                        crit: 'var(--status-crit)',
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Chart.js -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="/style.css">
+    <style>
+        .chart-container {
+            position: relative;
+            height: 250px;
+            width: 100%;
+        }
+        canvas {
+            border-radius: 4px;
+        }
+    </style>
+</head>
+<body class="min-h-screen p-6 md:p-12 flex flex-col items-center justify-start">
+
+    <div class="w-full max-w-7xl">
+        <!-- Header -->
+        <header class="mb-10 flex items-center justify-between">
+            <div>
+                <h1 class="text-2xl font-medium flex items-center gap-2">
+                    <i data-lucide="cpu" class="w-6 h-6 text-muted"></i>
+                    SYSMON<span class="text-muted font-normal">.sys</span>
+                </h1>
+                <p class="text-muted mt-1 text-sm">24-Hour History</p>
+            </div>
+            
+            <div class="flex items-center gap-4">
+                <nav class="flex bg-surface rounded-full p-1 border border-[oklch(0.18_0_0)]">
+                    <a href="/" class="px-4 py-1.5 text-sm font-medium rounded-full text-muted hover:text-ink transition-colors">Live</a>
+                    <a href="/lastday" class="px-4 py-1.5 text-sm font-medium rounded-full bg-[oklch(0.2_0_0)] text-ink">History</a>
+                </nav>
+            </div>
+        </header>
+
+        <!-- Controls -->
+        <div class="mb-6 flex items-center justify-between">
+            <h2 class="text-lg font-medium flex items-center gap-2">
+                <i data-lucide="activity" class="w-5 h-5 text-muted"></i>
+                Telemetry Timeline
+            </h2>
+            <div class="flex bg-surface rounded-md p-1 border border-[oklch(0.18_0_0)]" id="time-controls">
+                <button onclick="setTimeRange(1)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="1">1H</button>
+                <button onclick="setTimeRange(3)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="3">3H</button>
+                <button onclick="setTimeRange(6)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="6">6H</button>
+                <button onclick="setTimeRange(12)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="12">12H</button>
+                <button onclick="setTimeRange(24)" class="range-btn px-3 py-1 text-xs font-medium rounded bg-[oklch(0.2_0_0)] text-ink" data-range="24">24H</button>
+            </div>
+        </div>
+
+        <!-- Main Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+            <!-- System Usage Chart -->
+            <div class="card p-6 flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-sm font-medium text-muted uppercase tracking-wider">System Usage (%)</h3>
+                </div>
+                <div class="chart-container">
+                    <canvas id="usageChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Temperature Chart -->
+            <div class="card p-6 flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-sm font-medium text-muted uppercase tracking-wider">Thermals (°C)</h3>
+                </div>
+                <div class="chart-container">
+                    <canvas id="tempChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Battery Chart -->
+            <div class="card p-6 flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-sm font-medium text-muted uppercase tracking-wider">Power Array (%)</h3>
+                </div>
+                <div class="chart-container">
+                    <canvas id="batteryChart"></canvas>
+                </div>
+            </div>
+
+            <!-- Voltage Chart -->
+            <div class="card p-6 flex flex-col">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-sm font-medium text-muted uppercase tracking-wider">Voltage (V)</h3>
+                </div>
+                <div class="chart-container">
+                    <canvas id="voltageChart"></canvas>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Initialize Lucide Icons -->
+    <script>
+        lucide.createIcons();
+    </script>
+
+    <!-- Chart Logic -->
+    <script>
+        let fullHistoryData = [];
+        let charts = {};
+
+        // Theme colors matched to style.css values
+        const colors = {
+            primary: '#a2a2a2', // Approximation of var(--primary)
+            cpu: '#ff5c5c',
+            ram: '#5c9eff',
+            disk: '#b85cff',
+            tempCpu: '#ff8a5c',
+            tempGpu: '#5cebff',
+            tempSys: '#5cff8a',
+            battPct: '#5cffc4',
+            battVol: '#ffc45c',
+            grid: 'rgba(255, 255, 255, 0.05)',
+            text: '#888888'
+        };
+
+        Chart.defaults.color = colors.text;
+        Chart.defaults.font.family = 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace';
+        Chart.defaults.plugins.tooltip.backgroundColor = '#1a1a1a';
+        Chart.defaults.plugins.tooltip.borderColor = '#333';
+        Chart.defaults.plugins.tooltip.borderWidth = 1;
+        Chart.defaults.plugins.tooltip.padding = 10;
+        Chart.defaults.plugins.legend.labels.usePointStyle = true;
+        Chart.defaults.plugins.legend.labels.boxWidth = 6;
+        
+        const commonOptions = {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false,
+            },
+            scales: {
+                x: {
+                    grid: { display: false, drawBorder: false },
+                    ticks: { maxTicksLimit: 12, maxRotation: 0 }
+                },
+                y: {
+                    grid: { color: colors.grid, drawBorder: false },
+                    beginAtZero: true
+                }
+            },
+            elements: {
+                point: { radius: 0, hitRadius: 10, hoverRadius: 4 },
+                line: { borderWidth: 2, tension: 0.3 }
+            }
+        };
+
+        function initCharts() {
+            const usageCtx = document.getElementById('usageChart').getContext('2d');
+            charts.usage = new Chart(usageCtx, {
+                type: 'line',
+                data: { labels: [], datasets: [] },
+                options: {
+                    ...commonOptions,
+                    scales: { ...commonOptions.scales, y: { ...commonOptions.scales.y, max: 100 } }
+                }
+            });
+
+            const tempCtx = document.getElementById('tempChart').getContext('2d');
+            charts.temp = new Chart(tempCtx, {
+                type: 'line',
+                data: { labels: [], datasets: [] },
+                options: { ...commonOptions }
+            });
+
+            const battCtx = document.getElementById('batteryChart').getContext('2d');
+            charts.batt = new Chart(battCtx, {
+                type: 'line',
+                data: { labels: [], datasets: [] },
+                options: {
+                    ...commonOptions,
+                    scales: { ...commonOptions.scales, y: { ...commonOptions.scales.y, max: 100 } }
+                }
+            });
+
+            const voltCtx = document.getElementById('voltageChart').getContext('2d');
+            charts.volt = new Chart(voltCtx, {
+                type: 'line',
+                data: { labels: [], datasets: [] },
+                options: {
+                    ...commonOptions,
+                    scales: { ...commonOptions.scales, y: { ...commonOptions.scales.y, beginAtZero: false } }
+                }
+            });
+        }
+
+        function formatTime(unixTimestamp) {
+            const d = new Date(unixTimestamp * 1000);
+            return d.getHours().toString().padStart(2, '0') + ':' + d.getMinutes().toString().padStart(2, '0');
+        }
+
+        function updateChartsData(hours) {
+            // Highlight active button
+            document.querySelectorAll('.range-btn').forEach(btn => {
+                if (btn.dataset.range == hours) {
+                    btn.classList.add('bg-[oklch(0.2_0_0)]', 'text-ink');
+                    btn.classList.remove('text-muted');
+                } else {
+                    btn.classList.remove('bg-[oklch(0.2_0_0)]', 'text-ink');
+                    btn.classList.add('text-muted');
+                }
+            });
+
+            // Filter data
+            const cutoffTime = (Date.now() / 1000) - (hours * 3600);
+            const filteredData = fullHistoryData.filter(d => d.timestamp >= cutoffTime);
+
+            const labels = filteredData.map(d => formatTime(d.timestamp));
+
+            // Usage
+            charts.usage.data.labels = labels;
+            charts.usage.data.datasets = [
+                { label: 'CPU', data: filteredData.map(d => d.data.Usage.CPU), borderColor: colors.cpu, backgroundColor: colors.cpu },
+                { label: 'RAM', data: filteredData.map(d => d.data.Usage.RAM), borderColor: colors.ram, backgroundColor: colors.ram },
+                { label: 'Disk', data: filteredData.map(d => d.data.Usage.Disk), borderColor: colors.disk, backgroundColor: colors.disk }
+            ];
+            charts.usage.update();
+
+            // Thermals (Average CPU cores for simplicity, GPU, System)
+            charts.temp.data.labels = labels;
+            charts.temp.data.datasets = [
+                { 
+                    label: 'CPU (Avg)', 
+                    data: filteredData.map(d => {
+                        const cores = d.data.Temp.CPUCores || [];
+                        if (cores.length === 0) return 0;
+                        const sum = cores.reduce((a, b) => a + b.Temp, 0);
+                        return sum / cores.length;
+                    }), 
+                    borderColor: colors.tempCpu, backgroundColor: colors.tempCpu 
+                },
+                { label: 'GPU', data: filteredData.map(d => d.data.Temp.GPU), borderColor: colors.tempGpu, backgroundColor: colors.tempGpu },
+                { label: 'System', data: filteredData.map(d => d.data.Temp.System), borderColor: colors.tempSys, backgroundColor: colors.tempSys }
+            ];
+            charts.temp.update();
+
+            // Battery
+            charts.batt.data.labels = labels;
+            charts.batt.data.datasets = [
+                { label: 'Percentage', data: filteredData.map(d => d.data.Battery.Percentage), borderColor: colors.battPct, backgroundColor: colors.battPct }
+            ];
+            charts.batt.update();
+
+            // Voltage
+            charts.volt.data.labels = labels;
+            charts.volt.data.datasets = [
+                { label: 'Voltage', data: filteredData.map(d => d.data.Battery.Voltage), borderColor: colors.battVol, backgroundColor: colors.battVol }
+            ];
+            charts.volt.update();
+        }
+
+        function setTimeRange(hours) {
+            updateChartsData(hours);
+        }
+
+        async function fetchHistory() {
+            try {
+                const res = await fetch('/api/history');
+                const data = await res.json();
+                if (data && data.length > 0) {
+                    fullHistoryData = data;
+                    // Auto-refresh the currently selected range
+                    const activeBtn = document.querySelector('.range-btn.bg-\\[oklch\\(0\\.2_0_0\\)\\]');
+                    const hours = activeBtn ? parseInt(activeBtn.dataset.range) : 24;
+                    updateChartsData(hours);
+                }
+            } catch (err) {
+                console.error("Failed to fetch history data:", err);
+            }
+        }
+
+        // Initialize
+        initCharts();
+        fetchHistory();
+        
+        // Auto-refresh history every minute
+        setInterval(fetchHistory, 60000);
+    </script>
+</body>
+</html>

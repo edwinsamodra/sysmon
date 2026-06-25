@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SYSMON // System Status</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        bg: 'var(--bg)',
+                        surface: 'var(--surface)',
+                        'surface-hover': 'var(--surface-hover)',
+                        ink: 'var(--ink)',
+                        muted: 'var(--muted)',
+                        primary: 'var(--primary)',
+                        ok: 'var(--status-ok)',
+                        warn: 'var(--status-warn)',
+                        crit: 'var(--status-crit)',
+                    }
+                }
+            }
+        }
+    </script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Custom Styles -->
+    <link rel="stylesheet" href="/style.css">
+</head>
+<body class="min-h-screen p-6 md:p-12 flex flex-col items-center justify-center">
+
+    <div class="w-full max-w-7xl">
+        <!-- Header -->
+        <header class="mb-10 flex items-center justify-between">
+            <div>
+                <h1 class="text-2xl font-medium flex items-center gap-2">
+                    <i data-lucide="cpu" class="w-6 h-6 text-muted"></i>
+                    SYSMON<span class="text-muted font-normal">.sys</span>
+                </h1>
+                <p class="text-muted mt-1 text-sm">Real-time telemetry</p>
+            </div>
+            <div class="flex items-center gap-4">
+                <nav class="flex bg-surface rounded-full p-1 border border-[oklch(0.18_0_0)]">
+                    <a href="/" class="px-4 py-1.5 text-sm font-medium rounded-full bg-[oklch(0.2_0_0)] text-ink">Live</a>
+                    <a href="/lastday" class="px-4 py-1.5 text-sm font-medium rounded-full text-muted hover:text-ink transition-colors">History</a>
+                </nav>
+
+                <div class="flex items-center gap-2 bg-surface px-3 py-1.5 rounded-full border border-[oklch(0.18_0_0)]">
+                    <div class="w-2 h-2 rounded-full bg-primary animate-pulse"></div>
+                    <span class="text-xs font-medium tracking-wide">LIVE</span>
+                </div>
+            </div>
+        </header>
+
+        <!-- Main Grid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+            <!-- Battery Card -->
+            <div class="card p-6 flex flex-col h-full">
+                <div class="flex items-center justify-between mb-8">
+                    <h2 class="text-lg font-medium flex items-center gap-2">
+                        <i data-lucide="battery-charging" class="w-5 h-5 text-muted"></i>
+                        Power Array
+                    </h2>
+                    {{if eq .Battery.Status "Charging"}}
+                    <span class="bg-ok-muted text-ok text-xs font-medium px-2.5 py-1 rounded-md flex items-center gap-1.5">
+                        <i data-lucide="zap" class="w-3 h-3"></i> Charging
+                    </span>
+                    {{else if eq .Battery.Status "Discharging"}}
+                    <span class="bg-[oklch(0.2_0_0)] text-muted text-xs font-medium px-2.5 py-1 rounded-md">
+                        Discharging
+                    </span>
+                    {{else if eq .Battery.Status "Pending Charge"}}
+                    <span class="bg-warn-muted text-warn text-xs font-medium px-2.5 py-1 rounded-md flex items-center gap-1.5">
+                        <i data-lucide="clock" class="w-3 h-3"></i> Pending Charge
+                    </span>
+                    {{else}}
+                    <span class="bg-ok-muted text-ok text-xs font-medium px-2.5 py-1 rounded-md">
+                        Full
+                    </span>
+                    {{end}}
+                </div>
+
+                <div class="flex-1 flex flex-col justify-center mb-8">
+                    <div class="flex items-baseline gap-2 mb-2">
+                        <span class="text-6xl font-semibold tracking-tighter">{{.Battery.Percentage}}</span>
+                        <span class="text-2xl text-muted">%</span>
+                    </div>
+                    <div class="progress-bar-track w-full h-3">
+                        <div class="progress-bar-fill {{if le .Battery.Percentage 20}}bg-crit{{else}}bg-ok{{end}}" 
+                             style="width: {{.Battery.Percentage}}%;"></div>
+                    </div>
+                </div>
+
+                <div class="pt-5 border-t border-[oklch(0.18_0_0)] grid grid-cols-2 gap-y-4 gap-x-2 text-sm">
+                    <div>
+                        <span class="text-muted block text-xs mb-1 uppercase tracking-wider">Voltage</span>
+                        <span class="font-medium text-ink">{{.Battery.Voltage}} V</span>
+                    </div>
+                    <div>
+                        <span class="text-muted block text-xs mb-1 uppercase tracking-wider">Health</span>
+                        <span class="font-medium {{if ge .Battery.HealthPct 80}}text-ok{{else if ge .Battery.HealthPct 50}}text-warn{{else}}text-crit{{end}}">{{.Battery.HealthPct}}%</span>
+                    </div>
+                    <div>
+                        <span class="text-muted block text-xs mb-1 uppercase tracking-wider">Design Cap</span>
+                        <span class="font-medium text-ink">{{.Battery.FullCap}} Wh</span>
+                    </div>
+                    <div>
+                        <span class="text-muted block text-xs mb-1 uppercase tracking-wider">Actual Cap</span>
+                        <span class="font-medium text-ink">{{.Battery.ActualCap}} Wh</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Temperature Card -->
+            <div class="card p-6 flex flex-col h-full">
+                <div class="flex items-center justify-between mb-8">
+                    <h2 class="text-lg font-medium flex items-center gap-2">
+                        <i data-lucide="thermometer" class="w-5 h-5 text-muted"></i>
+                        Thermal Sensors
+                    </h2>
+                </div>
+
+                <div class="flex-1 flex flex-col justify-center gap-4">
+                    <!-- CPU Cores -->
+                    {{range .Temp.CPUCores}}
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <span class="text-sm font-medium text-muted flex items-center gap-2">
+                                {{.Name}}
+                            </span>
+                            <div class="flex items-baseline gap-1">
+                                <span class="text-lg font-medium {{if ge .Temp 80.0}}text-crit{{else if ge .Temp 65.0}}text-warn{{else}}text-ink{{end}}">{{.Temp}}</span>
+                                <span class="text-muted text-xs">°C</span>
+                            </div>
+                        </div>
+                        <div class="progress-bar-track w-full h-1">
+                            <div class="progress-bar-fill {{if ge .Temp 80.0}}bg-crit{{else if ge .Temp 65.0}}bg-warn{{else}}bg-ok{{end}}" 
+                                 style="width: {{.Temp}}%;"></div>
+                        </div>
+                    </div>
+                    {{end}}
+
+                    <!-- GPU -->
+                    <div class="mt-2">
+                        <div class="flex justify-between items-center mb-1.5">
+                            <span class="text-sm font-medium text-muted flex items-center gap-2">
+                                GPU Die
+                            </span>
+                            {{if gt .Temp.GPU 0.0}}
+                            <div class="flex items-baseline gap-1">
+                                <span class="text-lg font-medium {{if ge .Temp.GPU 80.0}}text-crit{{else if ge .Temp.GPU 65.0}}text-warn{{else}}text-ink{{end}}">{{.Temp.GPU}}</span>
+                                <span class="text-muted text-xs">°C</span>
+                            </div>
+                            {{else}}
+                            <span class="text-sm font-medium text-muted italic">Offline / Sleep</span>
+                            {{end}}
+                        </div>
+                        {{if gt .Temp.GPU 0.0}}
+                        <div class="progress-bar-track w-full h-1">
+                            <div class="progress-bar-fill {{if ge .Temp.GPU 80.0}}bg-crit{{else if ge .Temp.GPU 65.0}}bg-warn{{else}}bg-ok{{end}}" 
+                                 style="width: {{.Temp.GPU}}%;"></div>
+                        </div>
+                        {{end}}
+                    </div>
+
+                    <!-- Storage -->
+                    {{range .Temp.Storage}}
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <span class="text-sm font-medium text-muted flex items-center gap-2">
+                                {{.Name}}
+                            </span>
+                            <div class="flex items-baseline gap-1">
+                                <span class="text-lg font-medium {{if ge .Temp 80.0}}text-crit{{else if ge .Temp 65.0}}text-warn{{else}}text-ink{{end}}">{{.Temp}}</span>
+                                <span class="text-muted text-xs">°C</span>
+                            </div>
+                        </div>
+                        <div class="progress-bar-track w-full h-1">
+                            <div class="progress-bar-fill {{if ge .Temp 80.0}}bg-crit{{else if ge .Temp 65.0}}bg-warn{{else}}bg-ok{{end}}" 
+                                 style="width: {{.Temp}}%;"></div>
+                        </div>
+                    </div>
+                    {{end}}
+
+                    <!-- System -->
+                    <div>
+                        <div class="flex justify-between items-center mb-1.5">
+                            <span class="text-sm font-medium text-muted flex items-center gap-2">
+                                Logic Board
+                            </span>
+                            <div class="flex items-baseline gap-1">
+                                <span class="text-lg font-medium {{if ge .Temp.System 80.0}}text-crit{{else if ge .Temp.System 65.0}}text-warn{{else}}text-ink{{end}}">{{.Temp.System}}</span>
+                                <span class="text-muted text-xs">°C</span>
+                            </div>
+                        </div>
+                        <div class="progress-bar-track w-full h-1">
+                            <div class="progress-bar-fill {{if ge .Temp.System 80.0}}bg-crit{{else if ge .Temp.System 65.0}}bg-warn{{else}}bg-ok{{end}}" 
+                                 style="width: {{.Temp.System}}%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- System Usage Card -->
+            <div class="card p-6 flex flex-col h-full">
+                <div class="flex items-center justify-between mb-8">
+                    <h2 class="text-lg font-medium flex items-center gap-2">
+                        <i data-lucide="activity" class="w-5 h-5 text-muted"></i>
+                        System Usage
+                    </h2>
+                </div>
+
+                <div class="flex-1 flex flex-col justify-center gap-8">
+                    <!-- CPU -->
+                    <div>
+                        <div class="flex justify-between items-center mb-3">
+                            <span class="text-sm font-medium text-muted flex items-center gap-2">
+                                <i data-lucide="cpu" class="w-4 h-4"></i> CPU
+                            </span>
+                            <div class="flex items-baseline gap-1">
+                                <span class="text-2xl font-medium {{if ge .Usage.CPU 85.0}}text-crit{{else if ge .Usage.CPU 70.0}}text-warn{{else}}text-ink{{end}}">{{.Usage.CPU}}</span>
+                                <span class="text-muted text-sm">%</span>
+                            </div>
+                        </div>
+                        <div class="progress-bar-track w-full h-2">
+                            <div class="progress-bar-fill {{if ge .Usage.CPU 85.0}}bg-crit{{else if ge .Usage.CPU 70.0}}bg-warn{{else}}bg-primary{{end}}" 
+                                 style="width: {{.Usage.CPU}}%;"></div>
+                        </div>
+                    </div>
+
+                    <!-- RAM -->
+                    <div>
+                        <div class="flex justify-between items-center mb-3">
+                            <span class="text-sm font-medium text-muted flex items-center gap-2">
+                                <i data-lucide="memory-stick" class="w-4 h-4"></i> Memory
+                            </span>
+                            <div class="flex items-baseline gap-1">
+                                <span class="text-2xl font-medium {{if ge .Usage.RAM 85.0}}text-crit{{else if ge .Usage.RAM 70.0}}text-warn{{else}}text-ink{{end}}">{{.Usage.RAM}}</span>
+                                <span class="text-muted text-sm">%</span>
+                            </div>
+                        </div>
+                        <div class="progress-bar-track w-full h-2">
+                            <div class="progress-bar-fill {{if ge .Usage.RAM 85.0}}bg-crit{{else if ge .Usage.RAM 70.0}}bg-warn{{else}}bg-primary{{end}}" 
+                                 style="width: {{.Usage.RAM}}%;"></div>
+                        </div>
+                    </div>
+
+                    <!-- Disk -->
+                    <div>
+                        <div class="flex justify-between items-center mb-3">
+                            <span class="text-sm font-medium text-muted flex items-center gap-2">
+                                <i data-lucide="hard-drive" class="w-4 h-4"></i> Storage
+                            </span>
+                            <div class="flex items-baseline gap-1">
+                                <span class="text-2xl font-medium {{if ge .Usage.Disk 90.0}}text-crit{{else if ge .Usage.Disk 75.0}}text-warn{{else}}text-ink{{end}}">{{.Usage.Disk}}</span>
+                                <span class="text-muted text-sm">%</span>
+                            </div>
+                        </div>
+                        <div class="progress-bar-track w-full h-2">
+                            <div class="progress-bar-fill {{if ge .Usage.Disk 90.0}}bg-crit{{else if ge .Usage.Disk 75.0}}bg-warn{{else}}bg-primary{{end}}" 
+                                 style="width: {{.Usage.Disk}}%;"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- Initialize Lucide Icons & Auto Refresh -->
+    <script>
+        lucide.createIcons();
+        setTimeout(function() {
+            window.location.reload();
+        }, 10000);
+    </script>
+</body>
+</html>
