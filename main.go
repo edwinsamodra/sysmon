@@ -11,6 +11,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -575,14 +576,93 @@ func updateMetrics() {
 	}
 }
 
-func recordHistoryRoutine() {
-	historyFile := filepath.Join("data", "history.json")
+func migrateLegacyHistory() {
+	legacyFile := filepath.Join("data", "history.json")
+	if _, err := os.Stat(legacyFile); os.IsNotExist(err) {
+		return
+	}
 
+	log.Println("Migrating legacy history.json to daily logs...")
+	data, err := os.ReadFile(legacyFile)
+	if err != nil {
+		log.Printf("Failed to read legacy history file: %v", err)
+		return
+	}
+
+	var legacyRecords []HistoryRecord
+	if err := json.Unmarshal(data, &legacyRecords); err != nil {
+		log.Printf("Failed to parse legacy history: %v", err)
+		return
+	}
+
+	grouped := make(map[string][]HistoryRecord)
+	for _, rec := range legacyRecords {
+		dateStr := time.Unix(rec.Timestamp, 0).Format("2006-01-02")
+		grouped[dateStr] = append(grouped[dateStr], rec)
+	}
+
+	for dateStr, records := range grouped {
+		dailyFile := filepath.Join("data", fmt.Sprintf("history_%s.json", dateStr))
+		var existing []HistoryRecord
+		if fData, err := os.ReadFile(dailyFile); err == nil {
+			json.Unmarshal(fData, &existing)
+		}
+
+		merged := append(existing, records...)
+		sort.Slice(merged, func(i, j int) bool {
+			return merged[i].Timestamp < merged[j].Timestamp
+		})
+
+		fData, err := json.Marshal(merged)
+		if err == nil {
+			os.WriteFile(dailyFile, fData, 0644)
+		}
+	}
+
+	if err := os.Remove(legacyFile); err != nil {
+		log.Printf("Failed to remove legacy history file: %v", err)
+	} else {
+		log.Println("Legacy history migration completed successfully.")
+	}
+}
+
+func cleanupOldHistory(retentionDays int) {
+	files, err := filepath.Glob(filepath.Join("data", "history_*.json"))
+	if err != nil {
+		return
+	}
+
+	cutoff := time.Now().AddDate(0, 0, -retentionDays)
+
+	for _, file := range files {
+		filename := filepath.Base(file)
+		parts := strings.Split(strings.TrimSuffix(filename, ".json"), "_")
+		if len(parts) != 2 {
+			continue
+		}
+		dateStr := parts[1]
+		fileDate, err := time.Parse("2006-01-02", dateStr)
+		if err != nil {
+			continue
+		}
+		if fileDate.Before(cutoff) {
+			os.Remove(file)
+		}
+	}
+}
+
+func recordHistoryRoutine() {
 	// Ensure data directory exists
 	os.MkdirAll("data", 0755)
 
-	// Load existing history
-	if fileData, err := os.ReadFile(historyFile); err == nil {
+	// Run migration from legacy format
+	migrateLegacyHistory()
+
+	// Load today's history on startup
+	todayStr := time.Now().Format("2006-01-02")
+	todayFile := filepath.Join("data", fmt.Sprintf("history_%s.json", todayStr))
+
+	if fileData, err := os.ReadFile(todayFile); err == nil {
 		var loadedHistory []HistoryRecord
 		if err := json.Unmarshal(fileData, &loadedHistory); err == nil {
 			historyLock.Lock()
@@ -601,24 +681,35 @@ func recordHistoryRoutine() {
 		currentData := cache
 		cacheLock.RUnlock()
 
+		now := time.Now()
+		currentDateStr := now.Format("2006-01-02")
 		record := HistoryRecord{
-			Timestamp: time.Now().Unix(),
+			Timestamp: now.Unix(),
 			Data:      currentData,
 		}
 
 		historyLock.Lock()
+
+		// If date changed, reset active history for the new day
+		if len(history) > 0 {
+			lastRec := history[len(history)-1]
+			lastDateStr := time.Unix(lastRec.Timestamp, 0).Format("2006-01-02")
+			if lastDateStr != currentDateStr {
+				history = nil
+			}
+		}
+
 		history = append(history, record)
 
-		// Keep last 1440 entries (24 hours * 60 minutes)
-		if len(history) > 1440 {
-			history = history[len(history)-1440:]
-		}
-
-		// Save to file
+		// Save to daily file
+		currentDailyFile := filepath.Join("data", fmt.Sprintf("history_%s.json", currentDateStr))
 		if fileData, err := json.Marshal(history); err == nil {
-			os.WriteFile(historyFile, fileData, 0644)
+			os.WriteFile(currentDailyFile, fileData, 0644)
 		}
 		historyLock.Unlock()
+
+		// Run retention cleanup in background
+		go cleanupOldHistory(30)
 	}
 }
 
@@ -656,12 +747,70 @@ func main() {
 		}
 	})
 
-	http.HandleFunc("/api/history", func(w http.ResponseWriter, r *http.Request) {
-		historyLock.RLock()
-		data := history
-		historyLock.RUnlock()
+	http.HandleFunc("/api/history/dates", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(data)
+
+		files, err := filepath.Glob(filepath.Join("data", "history_*.json"))
+		if err != nil {
+			w.Write([]byte("[]"))
+			return
+		}
+
+		dates := []string{}
+		for _, file := range files {
+			filename := filepath.Base(file)
+			parts := strings.Split(strings.TrimSuffix(filename, ".json"), "_")
+			if len(parts) == 2 {
+				dates = append(dates, parts[1])
+			}
+		}
+
+		sort.Slice(dates, func(i, j int) bool {
+			return dates[i] > dates[j]
+		})
+
+		// Ensure today is always in the list
+		todayStr := time.Now().Format("2006-01-02")
+		hasToday := false
+		for _, d := range dates {
+			if d == todayStr {
+				hasToday = true
+				break
+			}
+		}
+		if !hasToday {
+			dates = append([]string{todayStr}, dates...)
+		}
+
+		json.NewEncoder(w).Encode(dates)
+	})
+
+	http.HandleFunc("/api/history", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		dateParam := r.URL.Query().Get("date")
+		if dateParam == "" {
+			historyLock.RLock()
+			data := history
+			historyLock.RUnlock()
+			json.NewEncoder(w).Encode(data)
+			return
+		}
+
+		matched, err := regexp.MatchString(`^\d{4}-\d{2}-\d{2}$`, dateParam)
+		if err != nil || !matched {
+			http.Error(w, "Invalid date format. Expected YYYY-MM-DD", http.StatusBadRequest)
+			return
+		}
+
+		dailyFile := filepath.Join("data", fmt.Sprintf("history_%s.json", dateParam))
+		fileData, err := os.ReadFile(dailyFile)
+		if err != nil {
+			w.Write([]byte("[]"))
+			return
+		}
+
+		w.Write(fileData)
 	})
 
 	http.HandleFunc("/lastday", func(w http.ResponseWriter, r *http.Request) {

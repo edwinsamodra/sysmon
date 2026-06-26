@@ -64,17 +64,30 @@
         </header>
 
         <!-- Controls -->
-        <div class="mb-6 flex items-center justify-between">
+        <div class="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <h2 class="text-lg font-medium flex items-center gap-2">
                 <i data-lucide="activity" class="w-5 h-5 text-muted"></i>
                 Telemetry Timeline
             </h2>
-            <div class="flex bg-surface rounded-md p-1 border border-[oklch(0.18_0_0)]" id="time-controls">
-                <button onclick="setTimeRange(1)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="1">1H</button>
-                <button onclick="setTimeRange(3)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="3">3H</button>
-                <button onclick="setTimeRange(6)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="6">6H</button>
-                <button onclick="setTimeRange(12)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="12">12H</button>
-                <button onclick="setTimeRange(24)" class="range-btn px-3 py-1 text-xs font-medium rounded bg-[oklch(0.2_0_0)] text-ink" data-range="24">24H</button>
+            <div class="flex flex-wrap items-center gap-3 w-full sm:w-auto">
+                <!-- Date Selector Dropdown -->
+                <div class="relative inline-block text-left w-full sm:w-auto">
+                    <select id="date-select" onchange="onDateChange()" class="w-full sm:w-auto bg-surface text-ink text-[16px] sm:text-xs font-medium rounded-md px-3 py-2 sm:py-1.5 border border-[oklch(0.18_0_0)] focus:outline-none focus:border-muted cursor-pointer transition-colors appearance-none pr-8">
+                        <!-- Will be populated dynamically -->
+                    </select>
+                    <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-muted">
+                        <i data-lucide="chevron-down" class="w-3.5 h-3.5"></i>
+                    </div>
+                </div>
+
+                <!-- Relative Time Filter -->
+                <div class="flex bg-surface rounded-md p-1 border border-[oklch(0.18_0_0)] w-full sm:w-auto justify-between sm:justify-start" id="time-controls">
+                    <button onclick="setTimeRange(1)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="1">1H</button>
+                    <button onclick="setTimeRange(3)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="3">3H</button>
+                    <button onclick="setTimeRange(6)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="6">6H</button>
+                    <button onclick="setTimeRange(12)" class="range-btn px-3 py-1 text-xs font-medium rounded text-muted hover:text-ink" data-range="12">12H</button>
+                    <button onclick="setTimeRange(24)" class="range-btn px-3 py-1 text-xs font-medium rounded bg-[oklch(0.2_0_0)] text-ink" data-range="24">24H</button>
+                </div>
             </div>
         </div>
 
@@ -289,28 +302,163 @@
             updateChartsData(hours);
         }
 
-        async function fetchHistory() {
+        function getTodayString(dateObj = new Date()) {
+            const yyyy = dateObj.getFullYear();
+            const mm = String(dateObj.getMonth() + 1).padStart(2, '0');
+            const dd = String(dateObj.getDate()).padStart(2, '0');
+            return `${yyyy}-${mm}-${dd}`;
+        }
+
+        function formatDateLabel(dateStr) {
+            const todayStr = getTodayString(new Date());
+            
+            const yesterday = new Date();
+            yesterday.setDate(yesterday.getDate() - 1);
+            const yesterdayStr = getTodayString(yesterday);
+            
+            if (dateStr === todayStr) {
+                return `Today (${dateStr})`;
+            } else if (dateStr === yesterdayStr) {
+                return `Yesterday (${dateStr})`;
+            } else {
+                return dateStr;
+            }
+        }
+
+        async function fetchHistoryDates() {
             try {
-                const res = await fetch('/api/history');
+                const res = await fetch('/api/history/dates');
+                const dates = await res.json();
+                const select = document.getElementById('date-select');
+                const prevValue = select.value;
+                select.innerHTML = '';
+                
+                dates.forEach(d => {
+                    const opt = document.createElement('option');
+                    opt.value = d;
+                    opt.textContent = formatDateLabel(d);
+                    opt.className = 'bg-surface text-ink';
+                    select.appendChild(opt);
+                });
+                
+                if (prevValue && dates.includes(prevValue)) {
+                    select.value = prevValue;
+                } else if (dates.length > 0) {
+                    select.value = dates[0];
+                }
+                
+                const isToday = (select.value === getTodayString());
+                document.getElementById('time-controls').style.display = isToday ? 'flex' : 'none';
+            } catch (err) {
+                console.error("Failed to fetch history dates:", err);
+            }
+        }
+
+        async function onDateChange() {
+            const select = document.getElementById('date-select');
+            const selectedDate = select.value;
+            const todayStr = getTodayString();
+            
+            const isToday = (selectedDate === todayStr);
+            document.getElementById('time-controls').style.display = isToday ? 'flex' : 'none';
+            
+            await fetchHistoryForDate(selectedDate);
+        }
+
+        async function fetchHistoryForDate(dateStr) {
+            try {
+                const isToday = (dateStr === getTodayString());
+                const url = isToday ? '/api/history' : `/api/history?date=${dateStr}`;
+                const res = await fetch(url);
                 const data = await res.json();
-                if (data && data.length > 0) {
-                    fullHistoryData = data;
-                    // Auto-refresh the currently selected range
+                fullHistoryData = data || [];
+                
+                if (isToday) {
                     const activeBtn = document.querySelector('.range-btn.bg-\\[oklch\\(0\\.2_0_0\\)\\]');
                     const hours = activeBtn ? parseInt(activeBtn.dataset.range) : 24;
                     updateChartsData(hours);
+                } else {
+                    updateChartsForHistoricalData();
                 }
             } catch (err) {
-                console.error("Failed to fetch history data:", err);
+                console.error(`Failed to fetch history for date ${dateStr}:`, err);
+            }
+        }
+
+        function updateChartsForHistoricalData() {
+            const labels = fullHistoryData.map(d => formatTime(d.timestamp));
+
+            // Usage
+            charts.usage.data.labels = labels;
+            charts.usage.data.datasets = [
+                { label: 'CPU', data: fullHistoryData.map(d => d.data.Usage.CPU), borderColor: colors.cpu, backgroundColor: colors.cpu },
+                { label: 'RAM', data: fullHistoryData.map(d => d.data.Usage.RAM), borderColor: colors.ram, backgroundColor: colors.ram },
+                { label: 'Disk', data: fullHistoryData.map(d => d.data.Usage.Disk), borderColor: colors.disk, backgroundColor: colors.disk }
+            ];
+            charts.usage.update();
+
+            // Thermals
+            charts.temp.data.labels = labels;
+            charts.temp.data.datasets = [
+                { 
+                    label: 'CPU (Avg)', 
+                    data: fullHistoryData.map(d => {
+                        const cores = d.data.Temp.CPUCores || [];
+                        if (cores.length === 0) return 0;
+                        const sum = cores.reduce((a, b) => a + b.Temp, 0);
+                        return sum / cores.length;
+                    }), 
+                    borderColor: colors.tempCpu, backgroundColor: colors.tempCpu 
+                },
+                { label: 'GPU', data: fullHistoryData.map(d => d.data.Temp.GPU), borderColor: colors.tempGpu, backgroundColor: colors.tempGpu },
+                { label: 'System', data: fullHistoryData.map(d => d.data.Temp.System), borderColor: colors.tempSys, backgroundColor: colors.tempSys }
+            ];
+            charts.temp.update();
+
+            // Battery
+            charts.batt.data.labels = labels;
+            charts.batt.data.datasets = [
+                { label: 'Percentage', data: fullHistoryData.map(d => d.data.Battery.Percentage), borderColor: colors.battPct, backgroundColor: colors.battPct }
+            ];
+            charts.batt.update();
+
+            // Voltage
+            charts.volt.data.labels = labels;
+            charts.volt.data.datasets = [
+                { label: 'Voltage', data: fullHistoryData.map(d => d.data.Battery.Voltage), borderColor: colors.battVol, backgroundColor: colors.battVol }
+            ];
+            charts.volt.update();
+        }
+
+        async function autoRefresh() {
+            const select = document.getElementById('date-select');
+            if (!select) return;
+            const selectedDate = select.value;
+            const todayStr = getTodayString();
+            
+            // Refresh dates list
+            await fetchHistoryDates();
+            
+            // If viewing today, refresh today's data
+            if (selectedDate === todayStr) {
+                await fetchHistoryForDate(todayStr);
             }
         }
 
         // Initialize
         initCharts();
-        fetchHistory();
+        (async () => {
+            await fetchHistoryDates();
+            const select = document.getElementById('date-select');
+            if (select && select.value) {
+                await fetchHistoryForDate(select.value);
+            }
+            // Create icons again after dropdown render to process chevron-down
+            lucide.createIcons();
+        })();
         
         // Auto-refresh history every minute
-        setInterval(fetchHistory, 60000);
+        setInterval(autoRefresh, 60000);
     </script>
 </body>
 </html>
